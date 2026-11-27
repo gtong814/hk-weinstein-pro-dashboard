@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全量港股通 Stan Weinstein 現代版綜合儀表板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background: #0b1120; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    .up { color: #22c55e; }     /* 綠升 */
+    .down { color: #ef4444; }   /* 紅跌 */
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: #38bdf8; }
+    .pill-active { background: #0284c7 !important; color: #fff !important; border-color: #38bdf8 !important; }
+    .toggle-active { background: #14532d !important; color: #86efac !important; border-color: #22c55e !important; }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl md:text-3xl font-bold text-white">全量港股通 Stan Weinstein 現代版綜合儀表板</h1>
+        <p class="text-sm text-slate-400 mt-1">
+          2800.HK 大盤基準 · 3033.HK 科技相對強度 · 全量官方港股通掃描 · 北水驗證與分級止盈（綠升紅跌）
+        </p>
+      </div>
+      <div class="text-xs text-slate-400 space-y-1 md:text-right">
+        <div>數據源：<span id="metaSource" class="text-slate-200">載入中...</span></div>
+        <div>有效股票池：<span id="metaCount" class="text-sky-400 font-semibold">-</span> 隻 ｜ 更新時間：<span id="metaTime" class="text-slate-200">-</span></div>
+      </div>
+    </header>
+
+    <!-- 3 Macro & Breadth Cards -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 uppercase">1. 大盤趨勢基準（見樹先見林）</div>
+        <div class="flex items-baseline justify-between mt-2">
+          <span class="text-lg font-bold text-white">盈富基金 2800.HK</span>
+          <span id="m2800Price" class="text-xl font-bold">-</span>
+        </div>
+        <div id="m2800Stats" class="text-xs text-slate-400 mt-1">-</div>
+        <div id="m2800Regime" class="mt-2 text-xs font-medium px-2.5 py-1 rounded bg-slate-800 text-sky-300 inline-block">-</div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 uppercase">2. 科技板塊相對強度（對比 2800.HK）</div>
+        <div class="flex items-baseline justify-between mt-2">
+          <span class="text-lg font-bold text-white">恒生科技 3033.HK</span>
+          <span id="m3033Price" class="text-xl font-bold">-</span>
+        </div>
+        <div id="m3033Stats" class="text-xs text-slate-400 mt-1">-</div>
+        <div id="m3033Style" class="mt-2 text-xs font-medium px-2.5 py-1 rounded bg-slate-800 text-amber-300 inline-block">-</div>
+      </div>
+
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 uppercase">3. 全量港股通四階段市場廣度</div>
+        <div class="flex items-baseline justify-between mt-2">
+          <span class="text-sm text-slate-300">多頭（Stage 2A / 2）佔比</span>
+          <span id="breadthBull" class="text-xl font-bold up">-</span>
+        </div>
+        <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex mt-2">
+          <div id="barBull" class="bg-green-500 h-full" style="width:0%"></div>
+          <div id="barBase" class="bg-sky-500 h-full" style="width:0%"></div>
+          <div id="barWarn" class="bg-amber-500 h-full" style="width:0%"></div>
+          <div id="barBear" class="bg-red-500 h-full" style="width:0%"></div>
+        </div>
+        <div id="breadthLegend" class="text-xs text-slate-400 mt-2">多頭佔比擴大代表升勢具廣泛資金支撐；收窄則防範權重股虛撐。</div>
+      </div>
+    </section>
+
+    <!-- Filters & Action Bar -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
+      <!-- Stage Quick Filters -->
+      <div class="flex flex-wrap gap-2" id="stagePills">
+        <button data-stage="ALL" class="pill-active px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800">全部港股通</button>
+        <button data-stage="Stage 2A" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">🚀 Stage 2A 突破</button>
+        <button data-stage="Stage 2" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">📈 Stage 2 多頭</button>
+        <button data-stage="GAP" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">⚡ 早期跳空未補</button>
+        <button data-stage="NORTH" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">💰 北水增持</button>
+        <button data-stage="Stage 2B" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">⚠️ 破50日線 / 2B止盈</button>
+        <button data-stage="BEAR" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">🔻 Stage 4A / 空頭</button>
+      </div>
+
+      <!-- 3 Modern Weinstein Toggles + Search + Excel -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-slate-800">
+        <div class="flex flex-wrap gap-2">
+          <button id="btnResonance" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">🏆 黃金共振（200D走平向上 + RS領先）</button>
+          <button id="btnLaunch" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">🎯 黃金起漲區（50D乖離+2~8% & 量比1.5~3.5x）</button>
+          <button id="btnAntiFake" class="px-3 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">🛡️ 過濾假突破（排無量／天量派發／北水流出）</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="searchInput" type="text" placeholder="搜尋代號或名稱..." class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500" />
+          <button id="exportFiltered" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white">📥 匯出篩選 Excel</button>
+          <button id="exportAll" class="px-3 py-1.5 text-xs rounded-lg bg-slate-700 hover:bg-slate-600 text-white">📊 匯出全部 Excel</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sortable Data Table -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-800 flex justify-between items-center text-xs text-slate-400">
+        <span>顯示 <strong id="shownCount" class="text-white">0</strong> 隻符合條件標的（點擊表頭可排序）</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="p-3 sortable" data-key="code">代號 / 名稱 ↕</th>
+              <th class="p-3 sortable" data-key="north_status">北水動向 ↕</th>
+              <th class="p-3 sortable text-right" data-key="close">收盤價 (HK$) ↕</th>
+              <th class="p-3 sortable" data-key="stage">四階段判定 ↕</th>
+              <th class="p-3 sortable text-right" data-key="rs_score">200D斜率 & RS ↕</th>
+              <th class="p-3 sortable text-right" data-key="bias_50d">50D乖離 ↕</th>
+              <th class="p-3 sortable text-right" data-key="bias_200d">200D乖離 ↕</th>
+              <th class="p-3 sortable text-right" data-key="vol_ratio">量比(20D) ↕</th>
+              <th class="p-3 text-center">未補缺口</th>
+              <th class="p-3">實戰操作與風控建議</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-800/80">
+            <tr><td colspan="10" class="p-6 text-center text-slate-500">正在載入掃描數據...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Discipline Checklist (localStorage persisted) -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-bold text-white">港股通盤前與持倉紀律清單（量化核對）</h2>
+        <button id="resetChecklist" class="text-xs text-slate-400 hover:text-white underline">重置勾選</button>
+      </div>
+      <div id="checklistBox" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-slate-300"></div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-500 pb-6">
+      僅供 Stan Weinstein 技術面量化復盤參考，不構成任何投資建議 ｜ 配色：綠升紅跌
+    </footer>
+  </div>
+
+  <script>
+    const CHECKLIST_ITEMS = [
+      "1. 大盤確認：2800.HK 處於 200D 上方且港股通多頭廣度未顯著背離收窄",
+      "2. 趨勢共振：只對 200D 斜率走平向上且 RS 跑贏 2800.HK 的標的開新倉",
+      "3. 拒絕追高：新倉嚴格卡在 50D 乖離 +2% ~ +8%，避免高位接盤",
+      "4. 籌碼防雷：核對量比 1.5x ~ 3.5x，排除無量虛突破與北水淨流出標的",
+      "5. 預埋止損：進場即設定 50D 均線或突破平台下沿作為明確風控位",
+      "6. 分級止盈：持倉若出現 50D 乖離 >15% 爆量滯漲，或觸發 2B 破 50D 減倉"
+    ];
+
+    const DEMO_DATA = {
+      updated_at: "範例預覽模式（請先於 GitHub Actions 執行一次掃描）",
+      data_source: "Demo Fallback",
+      universe_count: 2,
+      macro: {
+        "2800.HK": { close: 21.40, chg_pct: 1.15, bias_50d: 3.2, bias_200d: 9.8, slope_200d: 1.4, regime: "Stage 2 多頭順風（適合積極出擊）" },
+        "3033.HK": { close: 4.58, chg_pct: 1.85, bias_50d: 4.9, bias_200d: 12.1, slope_200d: 2.1, rs_vs_2800: 3.4, style_note: "科技風格領漲（優先關注成長／AI 賽道）" }
+      },
+      breadth: { bull_pct: 48.5, base_pct: 21.5, warn_pct: 14.0, bear_pct: 16.0, bull_count: 250, total: 515 },
+      stocks: [
+        { code: "00700", name: "騰訊控股", north_status: "增持", close: 432.6, chg_pct: 2.4, stage: "Stage 2A", slope_200d: 1.8, rs_score: 4.2, rs_leading: true, bias_50d: 4.8, bias_200d: 11.2, vol_ratio: 1.92, unfilled_gap: true, golden_resonance: true, golden_launch: true, pass_fake_filter: true, advice: "共振起漲甜蜜點：可分批試倉，以 50D 均線作初始防守" },
+        { code: "00981", name: "中芯國際", north_status: "淨流出", close: 26.8, chg_pct: -1.6, stage: "Stage 2B", slope_200d: 0.9, rs_score: -1.1, rs_leading: false, bias_50d: -1.4, bias_200d: 15.6, vol_ratio: 1.45, unfilled_gap: false, golden_resonance: false, golden_launch: false, pass_fake_filter: false, advice: "跌破 50D 轉弱：觸發 2B 分級止盈／減倉觀察" }
+      ]
+    };
+
+    let allStocks = [];
+    let filteredStocks = [];
+    let state = {
+      stage: "ALL",
+      resonance: false,
+      launch: false,
+      antiFake: false,
+      search: "",
+      sortKey: "rs_score",
+      sortAsc: false
+    };
+
+    const fmtPct = v => v == null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+    const colorCls = v => v > 0 ? "up" : v < 0 ? "down" : "text-slate-300";
+
+    function stageBadge(s) {
+      const map = {
+        "Stage 2A": "bg-green-900/70 text-green-300 border-green-700",
+        "Stage 2": "bg-emerald-950 text-emerald-300 border-emerald-800",
+        "Stage 2B": "bg-amber-900/60 text-amber-300 border-amber-700",
+        "Stage 1": "bg-sky-950 text-sky-300 border-sky-800",
+        "Stage 3": "bg-orange-950 text-orange-300 border-orange-800",
+        "Stage 4A": "bg-red-900/70 text-red-300 border-red-700",
+        "Stage 4": "bg-red-950 text-red-400 border-red-900"
+      };
+      return `<span class="px-2 py-0.5 rounded border ${map[s] || 'bg-slate-800'} font-medium">${s}</span>`;
+    }
+
+    function applyFiltersAndRender() {
+      const q = state.search.trim().toLowerCase();
+      filteredStocks = allStocks.filter(s => {
+        if (state.stage === "Stage 2A" && s.stage !== "Stage 2A") return false;
+        if (state.stage === "Stage 2" && s.stage !== "Stage 2") return false;
+        if (state.stage === "Stage 2B" && s.stage !== "Stage 2B") return false;
+        if (state.stage === "BEAR" && !["Stage 4A", "Stage 4"].includes(s.stage)) return false;
+        if (state.stage === "GAP" && !s.unfilled_gap) return false;
+        if (state.stage === "NORTH" && s.north_status !== "增持") return false;
+        if (state.resonance && !s.golden_resonance) return false;
+        if (state.launch && !s.golden_launch) return false;
+        if (state.antiFake && !s.pass_fake_filter) return false;
+        if (q && !(s.code.includes(q) || s.name.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      filteredStocks.sort((a, b) => {
+        const va = a[state.sortKey] ?? -999999;
+        const vb = b[state.sortKey] ?? -999999;
+        if (typeof va === "string") return state.sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+        return state.sortAsc ? va - vb : vb - va;
+      });
+
+      document.getElementById("shownCount").textContent = filteredStocks.length;
+      const tbody = document.getElementById("tableBody");
+      if (!filteredStocks.length) {
+        tbody.innerHTML = `<tr><td colspan="10" class="p-6 text-center text-slate-500">目前條件下無符合標的</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filteredStocks.map(s => `
+        <tr class="hover:bg-slate-800/60 transition">
+          <td class="p-3">
+            <div class="font-semibold text-white">${s.name}</div>
+            <div class="text-slate-400">${s.code}.HK</div>
+          </td>
+          <td class="p-3">
+            <span class="${s.north_status === '增持' ? 'up font-semibold' : s.north_status === '淨流出' ? 'down' : 'text-slate-400'}">${s.north_status}</span>
+          </td>
+          <td class="p-3 text-right">
+            <div class="font-semibold text-white">${s.close?.toFixed(2) ?? '-'}</div>
+            <div class="${colorCls(s.chg_pct)}">${fmtPct(s.chg_pct)}</div>
+          </td>
+          <td class="p-3">${stageBadge(s.stage)}</td>
+          <td class="p-3 text-right">
+            <div class="${colorCls(s.slope_200d)}">斜率 ${fmtPct(s.slope_200d)}</div>
+            <div class="${colorCls(s.rs_score)}">RS ${fmtPct(s.rs_score)}</div>
+          </td>
+          <td class="p-3 text-right ${colorCls(s.bias_50d)}">${fmtPct(s.bias_50d)}</td>
+          <td class="p-3 text-right ${colorCls(s.bias_200d)}">${fmtPct(s.bias_200d)}</td>
+          <td class="p-3 text-right font-medium ${s.vol_ratio >= 1.5 && s.vol_ratio <= 3.5 ? 'text-amber-300' : 'text-slate-300'}">${s.vol_ratio?.toFixed(2) ?? '-'}x</td>
+          <td class="p-3 text-center">${s.unfilled_gap ? '⚡ 有' : '<span class="text-slate-600">-</span>'}</td>
+          <td class="p-3 text-slate-300 max-w-xs">${s.advice}</td>
+        </tr>
+      `).join("");
+    }
+
+    function exportExcel(rows, filename) {
+      const sheetData = rows.map(s => ({
+        "代號": s.code, "名稱": s.name, "北水動向": s.north_status,
+        "收盤價": s.close, "日漲跌幅(%)": s.chg_pct, "四階段": s.stage,
+        "200D斜率(%)": s.slope_200d, "RS強度(%)": s.rs_score,
+        "50D乖離(%)": s.bias_50d, "200D乖離(%)": s.bias_200d,
+        "20D量比": s.vol_ratio, "未補缺口": s.unfilled_gap ? "是" : "否",
+        "操作建議": s.advice
+      }));
+      const ws = XLSX.utils.json_to_sheet(sheetData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "WeinsteinScan");
+      XLSX.writeFile(wb, filename);
+    }
+
+    function initChecklist() {
+      const saved = JSON.parse(localStorage.getItem("weinstein_checklist") || "{}");
+      const box = document.getElementById("checklistBox");
+      box.innerHTML = CHECKLIST_ITEMS.map((text, idx) => `
+        <label class="flex items-start gap-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700">
+          <input type="checkbox" data-idx="${idx}" ${saved[idx] ? "checked" : ""} class="mt-0.5 accent-emerald-500" />
+          <span>${text}</span>
+        </label>
+      `).join("");
+
+      box.querySelectorAll("input").forEach(cb => {
+        cb.addEventListener("change", () => {
+          const current = JSON.parse(localStorage.getItem("weinstein_checklist") || "{}");
+          current[cb.dataset.idx] = cb.checked;
+          localStorage.setItem("weinstein_checklist", JSON.stringify(current));
+        });
+      });
+
+      document.getElementById("resetChecklist").addEventListener("click", () => {
+        localStorage.removeItem("weinstein_checklist");
+        initChecklist();
+      });
+    }
+
+    async function loadDashboard() {
+      let data;
+      try {
+        const resp = await fetch("./data/dashboard_data.json?t=" + Date.now());
+        if (!resp.ok) throw new Error("JSON not found");
+        data = await resp.json();
+      } catch {
+        data = DEMO_DATA;
+      }
+
+      document.getElementById("metaSource").textContent = data.data_source;
+      document.getElementById("metaCount").textContent = data.universe_count;
+      document.getElementById("metaTime").textContent = data.updated_at;
+
+      const m28 = data.macro["2800.HK"];
+      document.getElementById("m2800Price").innerHTML = `${m28.close} <span class="text-xs ${colorCls(m28.chg_pct)}">(${fmtPct(m28.chg_pct)})</span>`;
+      document.getElementById("m2800Stats").textContent = `50D乖離 ${fmtPct(m28.bias_50d)} ｜ 200D乖離 ${fmtPct(m28.bias_200d)} ｜ 斜率 ${fmtPct(m28.slope_200d)}`;
+      document.getElementById("m2800Regime").textContent = m28.regime;
+
+      const m30 = data.macro["3033.HK"];
+      document.getElementById("m3033Price").innerHTML = `${m30.close} <span class="text-xs ${colorCls(m30.chg_pct)}">(${fmtPct(m30.chg_pct)})</span>`;
+      document.getElementById("m3033Stats").textContent = `相對2800.HK強度 ${fmtPct(m30.rs_vs_2800)} ｜ 200D斜率 ${fmtPct(m30.slope_200d)}`;
+      document.getElementById("m3033Style").textContent = m30.style_note;
+
+      const b = data.breadth;
+      document.getElementById("breadthBull").textContent = `${b.bull_pct}%`;
+      document.getElementById("barBull").style.width = `${b.bull_pct}%`;
+      document.getElementById("barBase").style.width = `${b.base_pct}%`;
+      document.getElementById("barWarn").style.width = `${b.warn_pct}%`;
+      document.getElementById("barBear").style.width = `${b.bear_pct}%`;
+      document.getElementById("breadthLegend").textContent = `多頭 ${b.bull_pct}% ｜ 築底 ${b.base_pct}% ｜ 警戒 ${b.warn_pct}% ｜ 空頭 ${b.bear_pct}%（共 ${b.total} 隻）`;
+
+      allStocks = data.stocks || [];
+      applyFiltersAndRender();
+    }
+
+    // Event bindings
+    document.querySelectorAll("#stagePills button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#stagePills button").forEach(b => b.classList.remove("pill-active"));
+        btn.classList.add("pill-active");
+        state.stage = btn.dataset.stage;
+        applyFiltersAndRender();
+      });
+    });
+
+    const bindToggle = (id, key) => {
+      const btn = document.getElementById(id);
+      btn.addEventListener("click", () => {
+        state[key] = !state[key];
+        btn.classList.toggle("toggle-active", state[key]);
+        applyFiltersAndRender();
+      });
+    };
+    bindToggle("btnResonance", "resonance");
+    bindToggle("btnLaunch", "launch");
+    bindToggle("btnAntiFake", "antiFake");
+
+    document.getElementById("searchInput").addEventListener("input", e => {
+      state.search = e.target.value;
+      applyFiltersAndRender();
+    });
+
+    document.querySelectorAll("th.sortable").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.key;
+        state.sortAsc = (state.sortKey === key) ? !state.sortAsc : false;
+        state.sortKey = key;
+        applyFiltersAndRender();
+      });
+    });
+
+    document.getElementById("exportFiltered").addEventListener("click", () => exportExcel(filteredStocks, "hk_weinstein_filtered.xlsx"));
+    document.getElementById("exportAll").addEventListener("click", () => exportExcel(allStocks, "hk_weinstein_all.xlsx"));
+
+    initChecklist();
+    loadDashboard();
+  </script>
+</body>
+</html>
